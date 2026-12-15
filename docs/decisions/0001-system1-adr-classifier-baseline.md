@@ -1,6 +1,6 @@
 # ADR 0001: Baseline Architecture for the System 1 ADR Classifier
 
-- **Status**: Proposed
+- **Status**: Accepted
 - **Date**: 2026-12-15
 
 ## Context
@@ -9,14 +9,19 @@ Software teams record architectural constraints in Architectural Decision Record
 
 ## Decision
 
-1. **Adopt a Non-Autoregressive Two-Stage Cascade**:
-   - Stage 1 combines deterministic TrailTracker domain/layer filtering with an 8,192-token bi-encoder (`CodeRankEmbed` or `jina-embeddings-v2-base-code`).
-   - Stage 2 evaluates candidate `(diff, trailtracker_delta, adr)` triples with an 8,192-token cross-encoder (`ModernBERT-base`) and retains `CodeBERT`/`UniXcoder` solely as 512-token ablation baselines.
-2. **Emit Typed Jev-Style Decision Primitives**:
+1. **Adopt `answerdotai/ModernBERT-base` With a Span-Aware `768`-Dim Jev ADR Head**:
+   - Use `ModernBERT-base` (149M parameters, 8,192-token context, `sdpa` attention, `trust_remote_code=False`) as the primary single-pass encoder.
+   - Pool `[DECISION]`, `[REJECTED]`, `[TRAILTRACKER]`, and `[DIFF]` token spans and compute differential alignment/conflict interaction vectors.
+   - Retain `CodeBERT`, `UniXcoder`, and `CodeRankEmbed` compatibility through the shared `768`-dimensional `AutoModel` interface.
+2. **Curate a Verified ~1,000-ADR Pinned Training Manifest**:
+   - Lock `data/verified_adr_manifest.json` to **1,049 verified ADRs** across **20 non-fork, co-located code+ADR repositories** pinned to 40-character Git SHAs.
+3. **Run Training and Verification Inside a Hardened Isolated Docker Container**:
+   - Execute under non-root `UID 10001` with a read-only root filesystem, `--cap-drop=ALL`, and `--security-opt=no-new-privileges`.
+4. **Emit Typed Jev-Style Decision Primitives**:
    - Output calibrated probabilities for `relevance` (boolean), `alignment` (`COMPLIANT`, `POTENTIAL_VIOLATION`, `SUPERSEDING`, `UNRELATED`), and `escalation_score` (continuous `[0.0, 1.0]`).
-3. **Separate ADR Scope Classes**:
+5. **Separate ADR Scope Classes**:
    - Classify each ADR into `DOMAIN_SCOPED`, `LAYER_SCOPED`, or `GLOBAL_INVARIANT` so cross-cutting rules bypass hard TrailTracker domain pruning.
-4. **Train with Temporal Causality and Proper Scoring Rules**:
+6. **Train with Temporal Causality and Proper Scoring Rules**:
    - Pair each commit strictly with ADRs accepted before the commit timestamp.
    - Augment violation training examples through PR revision mining and counterfactual diff mutations.
    - Calibrate output probabilities with a Brier score penalty and post-hoc temperature scaling.

@@ -1,0 +1,32 @@
+services:
+  adr-model:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: adr-model:0.1.0
+    user: "10001:10001"
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 256
+    mem_limit: 6g
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=512m
+    volumes:
+      - adr_model_hf_cache:/cache/huggingface
+      - ./artifacts:/artifacts
+    command:
+      - run-initial
+      - --repo-root
+      - /app
+      - --manifest
+      - /app/data/verified_adr_manifest.json
+      - --output-dir
+      - /artifacts/initial-run
+      - --backbone
+      - answerdotai/ModernBERT-base
+
+volumes:
+  adr_model_hf_cache:
