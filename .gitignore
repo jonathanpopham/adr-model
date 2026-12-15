@@ -1,0 +1,26 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+dist/
+build/
+
+# Rust artifacts
+target/
+
+# Model weights, caches, and local datasets
+models/
+checkpoints/
+data/raw/
+data/processed/
+*.safetensors
+*.onnx
+*.bin
+*.pt
+
+# Evaluation outputs and temporary files
+artifacts/
+reports/
+.DS_Store
