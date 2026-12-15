@@ -1,6 +1,6 @@
 # adr-model
 
-`adr-model` defines a System 1 classifier that checks code changes against Architectural Decision Records (ADRs).
+`adr-model` defines a System 1 classifier to check code changes against Architectural Decision Records (ADRs).
 
 ## System Objective
 
