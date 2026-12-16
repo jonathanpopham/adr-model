@@ -42,7 +42,12 @@ def build_parser() -> argparse.ArgumentParser:
     harvest_cmd.add_argument("--manifest", type=Path, default=Path("data/verified_adr_manifest.json"))
     harvest_cmd.add_argument("--out", type=Path, default=Path("artifacts/harvested_adrs.jsonl"))
     harvest_cmd.add_argument("--per-repo", type=int, default=2)
-    harvest_cmd.add_argument("--max-total", type=int, default=25)
+    harvest_cmd.add_argument("--max-inspected", type=int, default=25)
+    harvest_cmd.add_argument(
+        "--include-non-code",
+        action="store_true",
+        help="Retain process and documentation ADRs instead of filtering to code_inferable=True.",
+    )
 
     run_cmd = sub.add_parser("run-initial", help="Execute the end-to-end initial System 1 pipeline run.")
     run_cmd.add_argument("--repo-root", type=Path, default=Path("."))
@@ -51,7 +56,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("--backbone", type=str, default=DEFAULT_BACKBONE)
     run_cmd.add_argument("--epochs", type=int, default=12)
     run_cmd.add_argument("--max-length", type=int, default=1024)
-    run_cmd.add_argument("--harvest-live", type=int, default=10)
+    run_cmd.add_argument("--harvest-live", type=int, default=20)
     run_cmd.add_argument("--device", type=str, default="auto")
 
     pred_cmd = sub.add_parser("predict", help="Evaluate one unified diff file against one ADR Markdown file.")
@@ -74,13 +79,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "harvest-sample":
-        records = harvest_sample_from_manifest(
+        result = harvest_sample_from_manifest(
             manifest_path=args.manifest,
             output_jsonl=args.out,
             per_repo_limit=args.per_repo,
-            max_total=args.max_total,
+            max_inspected=args.max_inspected,
+            only_code_inferable=not args.include_non_code,
         )
-        print(json.dumps({"harvested_count": len(records), "output_jsonl": str(args.out)}, indent=2))
+        summary_dict = result.to_summary_dict()
+        summary_dict["output_jsonl"] = str(args.out)
+        print(json.dumps(summary_dict, indent=2, sort_keys=True))
         return 0
 
     if args.command == "run-initial":
@@ -103,6 +111,24 @@ def main(argv: list[str] | None = None) -> int:
         tt_json = json.loads(args.trailtracker_json.read_text(encoding="utf-8")) if args.trailtracker_json else None
 
         parsed_adr = parse_adr_markdown(adr_text, adr_id=args.adr.stem, source_path=str(args.adr))
+        if not parsed_adr.code_inferable:
+            fast_skip = {
+                "adr_id": parsed_adr.adr_id,
+                "code_inferable": False,
+                "inferability_class": parsed_adr.inferability_class,
+                "relevance": 0.0,
+                "predicted_alignment": "UNRELATED",
+                "alignment_probabilities": {
+                    "COMPLIANT": 0.0,
+                    "POTENTIAL_VIOLATION": 0.0,
+                    "SUPERSEDING": 0.0,
+                    "UNRELATED": 1.0,
+                },
+                "escalation_score": 0.0,
+                "escalate_to_system2": False,
+            }
+            print(json.dumps(fast_skip, indent=2, sort_keys=True))
+            return 0
         delta = extract_structural_delta(diff_text, trailtracker_json=tt_json)
         serialized = serialize_pair(parsed_adr, delta, diff_text)
 

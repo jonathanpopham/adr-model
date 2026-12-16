@@ -19,8 +19,9 @@ Software teams record architectural constraints in Architectural Decision Record
    - Execute under non-root `UID 10001` with a read-only root filesystem, `--cap-drop=ALL`, and `--security-opt=no-new-privileges`.
 4. **Emit Typed Jev-Style Decision Primitives**:
    - Output calibrated probabilities for `relevance` (boolean), `alignment` (`COMPLIANT`, `POTENTIAL_VIOLATION`, `SUPERSEDING`, `UNRELATED`), and `escalation_score` (continuous `[0.0, 1.0]`).
-5. **Separate ADR Scope Classes**:
-   - Classify each ADR into `DOMAIN_SCOPED`, `LAYER_SCOPED`, or `GLOBAL_INVARIANT` so cross-cutting rules bypass hard TrailTracker domain pruning.
+5. **Separate ADR Scope and Code-Inferability Classes**:
+   - Filter out non-code ADRs (`DOCUMENTATION_OR_GOVERNANCE` and `PROCESS_OR_EXTERNAL_OPS`) before training and short-circuit non-code ADRs at inference.
+   - Classify each code-inferable ADR into `DOMAIN_SCOPED`, `LAYER_SCOPED`, or `GLOBAL_INVARIANT` so cross-cutting rules bypass hard TrailTracker domain pruning.
 6. **Train with Temporal Causality and Proper Scoring Rules**:
    - Pair each commit strictly with ADRs accepted before the commit timestamp.
    - Augment violation training examples through PR revision mining and counterfactual diff mutations.

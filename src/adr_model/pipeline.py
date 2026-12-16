@@ -271,7 +271,7 @@ def run_initial_system_pipeline(
     backbone_name: str = DEFAULT_BACKBONE,
     epochs: int = 12,
     max_length: int = 1024,
-    harvest_live_count: int = 10,
+    harvest_live_count: int = 20,
     use_scratch_backbone: bool = False,
     device_name: str = "auto",
 ) -> dict[str, Any]:
@@ -293,15 +293,22 @@ def run_initial_system_pipeline(
             if is_verified_adr(raw, parsed):
                 local_adrs.append(parsed)
 
-    harvested_adrs: list[ParsedADR] = []
+    harvest_summary: dict[str, Any] = {
+        "code_inferable_kept": 0,
+        "non_code_filtered": 0,
+        "inferability_counts": {},
+        "filtered_examples": [],
+    }
     harvest_jsonl = output_dir / "harvested_sample_adrs.jsonl"
     if harvest_live_count > 0:
-        harvested_adrs = harvest_sample_from_manifest(
+        harvest_res = harvest_sample_from_manifest(
             manifest_path=manifest_path,
             output_jsonl=harvest_jsonl,
-            per_repo_limit=1,
-            max_total=harvest_live_count,
+            per_repo_limit=2,
+            max_inspected=harvest_live_count,
+            only_code_inferable=True,
         )
+        harvest_summary = harvest_res.to_summary_dict()
 
     # 3. Initialize tokenizer and Jev System 1 Classifier
     load_start = time.perf_counter()
@@ -328,7 +335,8 @@ def run_initial_system_pipeline(
         param.requires_grad = True
 
     # 4. Prepare training and held-out calibration splits (stratified by template)
-    all_pairs = build_reference_training_pairs()
+    # Filter strictly to code-inferable ADRs before constructing tensor batches
+    all_pairs = [pair for pair in build_reference_training_pairs() if pair.adr.code_inferable]
     train_pairs = all_pairs[:28]
     val_pairs = all_pairs[28:]
 
@@ -409,7 +417,7 @@ def run_initial_system_pipeline(
         "trainable_parameters": int(sum(p.numel() for p in trainable_params)),
         "manifest_audit": audit_summary.to_dict(),
         "local_dogfood_adrs_parsed": len(local_adrs),
-        "live_harvested_adrs_verified": len(harvested_adrs),
+        "live_harvest_audit": harvest_summary,
         "training": {
             "epochs": epochs,
             "train_examples": len(train_pairs),

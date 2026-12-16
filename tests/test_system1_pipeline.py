@@ -57,9 +57,77 @@ All parser loops use checked slice indexing.
     assert is_verified_adr(sample_md, parsed) is True
     assert parsed.status == "ACCEPTED"
     assert parsed.scope_class == "GLOBAL_INVARIANT"
+    assert parsed.code_inferable is True
+    assert parsed.inferability_class == "LIBRARY_OR_LANGUAGE_RULE"
     assert "forbid(unsafe_code)" in parsed.decision_clause
     assert "Reject raw pointer casts" in parsed.rejected_alternatives
     assert "checked slice indexing" in parsed.constraints
+
+
+def test_code_inferability_filters_meta_and_process_adrs() -> None:
+    """Verify classify_code_inferability rejects Nygard meta-ADRs and Scrum process ADRs while keeping code ADRs."""
+    nygard_meta_adr = """# 1. Record architecture decisions
+
+Date: 2020-02-12
+
+## Status
+Accepted
+
+## Context
+We need to record the architectural decisions made on the project.
+
+## Decision
+We will use Architecture Decision Records, as described by Michael Nygard.
+
+## Consequences
+See Michael Nygard's article for the ADR format and lifecycle.
+"""
+    parsed_meta = parse_adr_markdown(nygard_meta_adr, adr_id="0001")
+    assert is_verified_adr(nygard_meta_adr, parsed_meta) is True
+    assert parsed_meta.code_inferable is False
+    assert parsed_meta.inferability_class == "DOCUMENTATION_OR_GOVERNANCE"
+
+    process_adr = """# ADR 0009: Adopt Two-Week Scrum Sprints and On-Call Rotation
+
+- **Status**: Accepted
+
+## Context
+Incident response and planning cadence varied across engineering squads.
+
+## Decision
+Run two-week Scrum sprints with daily standup meetings and weekly PagerDuty on-call handoffs.
+
+## Consequences
+Product managers schedule sprint retrospectives every second Friday.
+"""
+    parsed_process = parse_adr_markdown(process_adr, adr_id="0009")
+    assert parsed_process.code_inferable is False
+    assert parsed_process.inferability_class == "PROCESS_OR_EXTERNAL_OPS"
+
+    structural_adr = """# ADR 0014: Isolate Controller Layer From Persistence Repositories
+
+- **Status**: Accepted
+
+## Decision
+Forbid direct database repository imports inside `src/controllers/` presentation modules; route calls through domain service traits.
+
+## Consequences
+Layer boundary checks block cross-layer imports.
+"""
+    parsed_struct = parse_adr_markdown(structural_adr, adr_id="0014")
+    assert parsed_struct.code_inferable is True
+    assert parsed_struct.inferability_class == "STRUCTURAL_BOUNDARY"
+
+    contract_adr = """# ADR 0015: Require Idempotency-Key Header on Payment Endpoints
+
+- **Status**: Accepted
+
+## Decision
+Every `POST` HTTP endpoint in the billing REST API must validate an `Idempotency-Key` header and persist keys in the PostgreSQL `payment_requests` table schema.
+"""
+    parsed_contract = parse_adr_markdown(contract_adr, adr_id="0015")
+    assert parsed_contract.code_inferable is True
+    assert parsed_contract.inferability_class == "API_OR_DATA_CONTRACT"
 
 
 def test_trailtracker_adapter_extracts_domains_layers_and_events() -> None:

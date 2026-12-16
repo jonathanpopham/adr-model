@@ -45,7 +45,10 @@ def serialize_pair(adr: ParsedADR, delta: StructuralDelta, diff_text: str) -> Se
     chunks: list[str] = []
     cursor = 0
 
-    header = f"[ADR_ID] {adr.adr_id} | [SCOPE] {adr.scope_class} | [STATUS] {adr.status}\n"
+    header = (
+        f"[ADR_ID] {adr.adr_id} | [SCOPE] {adr.scope_class} | "
+        f"[INFERABILITY] {adr.inferability_class} | [STATUS] {adr.status}\n"
+    )
     chunks.append(header)
     cursor += len(header)
 

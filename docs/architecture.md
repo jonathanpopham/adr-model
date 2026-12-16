@@ -36,6 +36,7 @@ The classifier consumes an immutable `change_state` record containing three sect
    - Call-resolution confidence flags (`resolved`, `ambiguous`, `external`) from the TrailTracker code graph.
 3. **Normalized Candidate ADR**:
    - Lifecycle metadata (`adr_id`, `status`, `accepted_at`, `supersedes`).
+   - Code-inferability gate (`code_inferable: bool` and `inferability_class`: `STRUCTURAL_BOUNDARY`, `API_OR_DATA_CONTRACT`, `LIBRARY_OR_LANGUAGE_RULE`, `DOCUMENTATION_OR_GOVERNANCE`, or `PROCESS_OR_EXTERNAL_OPS`). Non-code ADRs bypass diff classification.
    - Scope classification (`DOMAIN_SCOPED`, `LAYER_SCOPED`, or `GLOBAL_INVARIANT`).
    - Polarity-separated text spans: `decision_clause`, `rejected_alternatives`, and `constraints`.
 

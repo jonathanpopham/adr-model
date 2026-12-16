@@ -46,6 +46,31 @@ class ManifestAuditSummary:
         return asdict(self)
 
 
+@dataclass(frozen=True)
+class HarvestResult:
+    """Harvested code-inferable ADRs alongside audited counts of filtered non-code ADRs."""
+
+    kept_adrs: tuple[ParsedADR, ...]
+    filtered_non_code_adrs: tuple[ParsedADR, ...]
+    inferability_counts: dict[str, int]
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        """Return machine-readable counts of code-inferable and filtered non-code ADRs."""
+        return {
+            "code_inferable_kept": len(self.kept_adrs),
+            "non_code_filtered": len(self.filtered_non_code_adrs),
+            "inferability_counts": dict(self.inferability_counts),
+            "filtered_examples": [
+                {
+                    "adr_id": item.adr_id,
+                    "title": item.title,
+                    "inferability_class": item.inferability_class,
+                }
+                for item in self.filtered_non_code_adrs[:10]
+            ],
+        }
+
+
 def load_manifest(manifest_path: Path) -> dict[str, Any]:
     """Read and parse the curated JSON ADR manifest from disk."""
     with manifest_path.open("r", encoding="utf-8") as handle:
@@ -125,22 +150,26 @@ def harvest_sample_from_manifest(
     manifest_path: Path,
     output_jsonl: Path,
     per_repo_limit: int = 2,
-    max_total: int = 20,
-) -> list[ParsedADR]:
-    """Download, content-verify, and parse a deterministic sample of pinned ADRs across repositories."""
+    max_inspected: int = 24,
+    only_code_inferable: bool = True,
+) -> HarvestResult:
+    """Download, verify, and filter pinned ADRs so non-code process ADRs do not pollute training data."""
     payload = load_manifest(manifest_path)
-    harvested: list[ParsedADR] = []
+    kept: list[ParsedADR] = []
+    filtered_non_code: list[ParsedADR] = []
+    class_counter: Counter[str] = Counter()
+    inspected = 0
     output_jsonl.parent.mkdir(parents=True, exist_ok=True)
 
     with output_jsonl.open("w", encoding="utf-8") as writer:
         for entry in payload.get("repositories", []):
-            if len(harvested) >= max_total:
+            if inspected >= max_inspected:
                 break
             repo = str(entry["repo"])
             sha = str(entry["pinned_sha"])
-            taken = 0
+            repo_inspected = 0
             for rel_path in entry.get("adr_files", []):
-                if taken >= per_repo_limit or len(harvested) >= max_total:
+                if repo_inspected >= per_repo_limit or inspected >= max_inspected:
                     break
                 try:
                     raw_md = fetch_pinned_adr_markdown(repo=repo, pinned_sha=sha, file_path=rel_path)
@@ -150,10 +179,22 @@ def harvest_sample_from_manifest(
                 parsed = parse_adr_markdown(raw_md, adr_id=adr_id, source_path=f"{repo}@{sha[:8]}:{rel_path}")
                 if not is_verified_adr(raw_md, parsed):
                     continue
+
+                inspected += 1
+                repo_inspected += 1
+                class_counter[parsed.inferability_class] += 1
+
+                if only_code_inferable and not parsed.code_inferable:
+                    filtered_non_code.append(parsed)
+                    continue
+
                 record = parsed.to_dict()
                 record["sha256"] = hashlib.sha256(raw_md.encode("utf-8")).hexdigest()
                 writer.write(json.dumps(record, sort_keys=True) + "\n")
-                harvested.append(parsed)
-                taken += 1
+                kept.append(parsed)
 
-    return harvested
+    return HarvestResult(
+        kept_adrs=tuple(kept),
+        filtered_non_code_adrs=tuple(filtered_non_code),
+        inferability_counts=dict(class_counter.most_common()),
+    )
