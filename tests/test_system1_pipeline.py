@@ -16,7 +16,12 @@ from adr_model.calibration import (
 from adr_model.manifest import audit_manifest
 from adr_model.model import ALIGNMENT_LABELS, JevADRClassifier
 from adr_model.serializer import serialize_pair
-from adr_model.trailtracker_adapter import extract_structural_delta
+from adr_model.trailtracker_adapter import (
+    extract_structural_delta,
+    parse_ndjson_domains,
+    parse_ndjson_layers,
+    parse_stats_uncertainty,
+)
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -159,6 +164,37 @@ def test_trailtracker_adapter_extracts_domains_layers_and_events() -> None:
     assert "[ADDED_UNSAFE_TOKEN]" in delta.event_tokens
     assert "[AMBIGUOUS_CALL_COVERAGE]" in delta.event_tokens
     assert abs(delta.unresolved_edge_ratio - 0.30) < 1e-6
+
+
+def test_real_trailtracker_ndjson_and_global_method_uncertainty() -> None:
+    """Verify real TrailTracker NDJSON domain/layer parsing and `global_method` uncertainty discounting."""
+    domains_ndjson = "\n".join(
+        [
+            '{"id":"domain::rewrite","kind":"Module","name":"rewrite","properties":{"confidence":"high"},"record":"node"}',
+            '{"from":"domain::rewrite","kind":"CONTAINS","properties":{},"record":"edge","to":"unit::src/rewrite/cert.rs"}',
+            '{"from":"domain::rewrite","kind":"DEPENDS_ON","properties":{"count":3},"record":"edge","to":"domain::core"}',
+        ]
+    )
+    layers_ndjson = '{"from":"layer::Domain","kind":"CONTAINS","properties":{},"record":"edge","to":"unit::src/rewrite/cert.rs"}\n'
+    unit_dom, dom_conf, dom_deps = parse_ndjson_domains(domains_ndjson)
+    unit_lay = parse_ndjson_layers(layers_ndjson)
+    assert unit_dom["src/rewrite/cert.rs"] == "rewrite"
+    assert dom_conf["rewrite"] == "high"
+    assert dom_deps["rewrite"] == ("core",)
+    assert unit_lay["src/rewrite/cert.rs"] == "domain"
+
+    stats_v1 = {
+        "schema": "trailtracker.stats/v1",
+        "calls": {
+            "resolved": 23787,
+            "ambiguous": 12342,
+            "external": 21073,
+            "by_resolution": {"global_method": 15461, "local": 6002},
+        },
+    }
+    unresolved_ratio, gm_ratio = parse_stats_uncertainty(stats_v1)
+    assert unresolved_ratio > 0.50
+    assert abs(gm_ratio - (15461.0 / 23787.0)) < 1e-3
 
 
 def test_serializer_preserves_exact_character_spans() -> None:

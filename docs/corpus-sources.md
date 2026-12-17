@@ -41,6 +41,22 @@
 - **Scala**: 29 ADRs (1 repository)
 - **C#**: 6 ADRs (1 repository)
 
+## Empirical Full-Corpus Harvest Breakdown (`adr-model harvest-all`)
+
+Harvesting all **1,049** pinned manifest entries produced **1,027** verified substantive ADR documents (excluding 20 short/template stubs and 2 transient HTTP errors):
+
+- **Code-Inferable ADRs Kept (`898` / `87.44%`)**:
+  - `API_OR_DATA_CONTRACT`: **511** ADRs
+  - `LIBRARY_OR_LANGUAGE_RULE`: **233** ADRs
+  - `STRUCTURAL_BOUNDARY`: **154** ADRs
+- **Non-Code ADRs Filtered (`129` / `12.56%`)**:
+  - `PROCESS_OR_EXTERNAL_OPS`: **111** ADRs
+  - `DOCUMENTATION_OR_GOVERNANCE`: **18** ADRs
+- **Architectural Scope Distribution**:
+  - `DOMAIN_SCOPED`: **710** ADRs (`69.1%`)
+  - `LAYER_SCOPED`: **208** ADRs (`20.3%`)
+  - `GLOBAL_INVARIANT`: **109** ADRs (`10.6%` — must bypass hard TrailTracker domain pruning)
+
 ## Additional Discovery Sources
 
 1. **Multi-Repository Research Index**: `software-competence-center-hagenberg/ADR-Study-Dataset` (IEEE Access, DOI `10.1109/ACCESS.2023.3287654`) indexes 921 public repositories; roughly 50% contain only 1 to 5 ADRs.

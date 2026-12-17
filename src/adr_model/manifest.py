@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -198,3 +199,95 @@ def harvest_sample_from_manifest(
         filtered_non_code_adrs=tuple(filtered_non_code),
         inferability_counts=dict(class_counter.most_common()),
     )
+
+
+def harvest_full_manifest(
+    manifest_path: Path,
+    output_dir: Path,
+    max_workers: int = 16,
+) -> dict[str, Any]:
+    """Download, verify, and classify all pinned ADRs in `manifest_path` concurrently."""
+    payload = load_manifest(manifest_path)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    tasks: list[tuple[str, str, str, str]] = []
+    for entry in payload.get("repositories", []):
+        repo = str(entry["repo"])
+        sha = str(entry["pinned_sha"])
+        lang = str(entry.get("primary_language", "Unknown"))
+        for rel_path in entry.get("adr_files", []):
+            tasks.append((repo, sha, lang, str(rel_path)))
+
+    def _worker(item: tuple[str, str, str, str]) -> tuple[str, str, ParsedADR | None, bool, str]:
+        repo, sha, lang, rel_path = item
+        try:
+            raw_md = fetch_pinned_adr_markdown(repo=repo, pinned_sha=sha, file_path=rel_path, timeout=20.0)
+        except Exception as exc:
+            return repo, lang, None, False, str(exc)
+        adr_id = f"{repo}:{Path(rel_path).stem}"
+        parsed = parse_adr_markdown(raw_md, adr_id=adr_id, source_path=f"{repo}@{sha[:8]}:{rel_path}")
+        verified = is_verified_adr(raw_md, parsed)
+        digest = hashlib.sha256(raw_md.encode("utf-8")).hexdigest()
+        return repo, lang, parsed, verified, digest
+
+    kept_path = output_dir / "full_code_inferable_adrs.jsonl"
+    filtered_path = output_dir / "full_filtered_non_code_adrs.jsonl"
+
+    class_counts: Counter[str] = Counter()
+    scope_counts: Counter[str] = Counter()
+    repo_kept_counts: Counter[str] = Counter()
+    repo_filtered_counts: Counter[str] = Counter()
+    fetch_errors = 0
+    unverified_stubs = 0
+    kept_total = 0
+    filtered_total = 0
+
+    with (
+        ThreadPoolExecutor(max_workers=max_workers) as pool,
+        kept_path.open("w", encoding="utf-8") as kept_writer,
+        filtered_path.open("w", encoding="utf-8") as filtered_writer,
+    ):
+        futures = [pool.submit(_worker, item) for item in tasks]
+        for fut in as_completed(futures):
+            repo, lang, parsed, verified, meta = fut.result()
+            if parsed is None:
+                fetch_errors += 1
+                continue
+            if not verified:
+                unverified_stubs += 1
+                continue
+
+            class_counts[parsed.inferability_class] += 1
+            scope_counts[parsed.scope_class] += 1
+            rec = parsed.to_dict()
+            rec["language"] = lang
+            rec["sha256"] = meta
+
+            if parsed.code_inferable:
+                kept_writer.write(json.dumps(rec, sort_keys=True) + "\n")
+                kept_total += 1
+                repo_kept_counts[repo] += 1
+            else:
+                filtered_writer.write(json.dumps(rec, sort_keys=True) + "\n")
+                filtered_total += 1
+                repo_filtered_counts[repo] += 1
+
+    summary = {
+        "total_manifest_entries": len(tasks),
+        "fetch_errors": fetch_errors,
+        "template_or_short_stubs_excluded": unverified_stubs,
+        "verified_parsed_total": kept_total + filtered_total,
+        "code_inferable_kept": kept_total,
+        "non_code_filtered": filtered_total,
+        "code_inferable_ratio": round(kept_total / max(kept_total + filtered_total, 1), 4),
+        "inferability_counts": dict(class_counts.most_common()),
+        "scope_counts": dict(scope_counts.most_common()),
+        "per_repository_code_inferable": dict(repo_kept_counts.most_common()),
+        "per_repository_non_code_filtered": dict(repo_filtered_counts.most_common()),
+        "kept_jsonl": str(kept_path),
+        "filtered_jsonl": str(filtered_path),
+    }
+    (output_dir / "full_corpus_audit.json").write_text(
+        json.dumps(summary, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    return summary
