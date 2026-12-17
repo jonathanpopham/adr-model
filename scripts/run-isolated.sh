@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Build and execute the System 1 ADR classifier inside a hardened isolated Docker container.
-IMAGE_TAG="${IMAGE_TAG:-adr-model:0.1.0}"
+IMAGE_TAG="${IMAGE_TAG:-adr-model:0.2.0}"
 CACHE_VOLUME="${CACHE_VOLUME:-adr_model_hf_cache}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ARTIFACTS_DIR="${REPO_DIR}/artifacts"

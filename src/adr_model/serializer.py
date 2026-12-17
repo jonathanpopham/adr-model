@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Sequence
 
 import torch
@@ -12,9 +13,29 @@ from adr_model.adr_parser import ParsedADR
 from adr_model.trailtracker_adapter import StructuralDelta
 
 
+IDENT_RE = re.compile(r"[a-zA-Z_][a-zA-Z0-9_-]{2,}")
+STOP_IDENTS = {
+    "the", "and", "for", "with", "from", "into", "must", "not", "use", "all",
+    "avoid", "reject", "rejected", "status", "accepted", "adr", "return",
+    "pub", "def", "func", "function", "import", "const", "let", "var", "class",
+    "struct", "impl", "void", "int", "str", "string", "bool",
+}
+HIGH_RISK_EVENTS = {
+    "[CROSS_LAYER_BOUNDARY_SPAN]",
+    "[PRESENTATION_TO_PERSISTENCE_SPAN]",
+    "[ADDED_UNSAFE_TOKEN]",
+    "[PACKAGE_MANIFEST_MODIFIED]",
+}
+
+
+def _ident_set(text: str) -> set[str]:
+    """Extract normalized identifier tokens excluding common prose and syntax stopwords."""
+    return {tok.lower() for tok in IDENT_RE.findall(text) if tok.lower() not in STOP_IDENTS}
+
+
 @dataclass(frozen=True)
 class SerializedExample:
-    """Character-indexed composite input and span intervals for one (ADR, diff) pair."""
+    """Character-indexed composite input, span intervals, and coordinate-invariant features."""
 
     text: str
     decision_range: tuple[int, int]
@@ -22,6 +43,7 @@ class SerializedExample:
     structural_range: tuple[int, int]
     diff_range: tuple[int, int]
     unresolved_edge_ratio: float
+    invariant_scalars: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
 
 def format_diff_polarity(diff_text: str, max_chars: int = 8000) -> str:
@@ -81,6 +103,19 @@ def serialize_pair(adr: ParsedADR, delta: StructuralDelta, diff_text: str) -> Se
     cursor += len(diff_body)
     diff_range = (diff_start, cursor)
 
+    added_lines = "\n".join(
+        line[1:] for line in diff_text.splitlines()
+        if line.startswith("+") and not line.startswith("+++")
+    )
+    add_ids = _ident_set(added_lines)
+    dec_ids = _ident_set(f"{adr.decision_clause}\n{adr.constraints}")
+    rej_ids = _ident_set(adr.rejected_alternatives)
+
+    dec_overlap = len(add_ids & dec_ids) / max(min(len(add_ids), len(dec_ids)), 1) if add_ids and dec_ids else 0.0
+    rej_overlap = len(add_ids & rej_ids) / max(min(len(add_ids), len(rej_ids)), 1) if add_ids and rej_ids else 0.0
+    supersede_flag = 1.0 if ("supersede" in added_lines.lower()) else 0.0
+    risk_event_ratio = min(sum(1.0 for ev in delta.event_tokens if ev in HIGH_RISK_EVENTS) / 2.0, 1.0)
+
     return SerializedExample(
         text="".join(chunks),
         decision_range=dec_range,
@@ -88,6 +123,12 @@ def serialize_pair(adr: ParsedADR, delta: StructuralDelta, diff_text: str) -> Se
         structural_range=tt_range,
         diff_range=diff_range,
         unresolved_edge_ratio=delta.unresolved_edge_ratio,
+        invariant_scalars=(
+            round(float(dec_overlap), 5),
+            round(float(rej_overlap), 5),
+            supersede_flag,
+            round(float(risk_event_ratio), 5),
+        ),
     )
 
 
@@ -145,6 +186,11 @@ def encode_serialized_batch(
         "diff_mask": torch.tensor(diff_masks, dtype=torch.float32, device=device),
         "unresolved_ratio": torch.tensor(
             [ex.unresolved_edge_ratio for ex in examples],
+            dtype=torch.float32,
+            device=device,
+        ),
+        "invariant_scalars": torch.tensor(
+            [list(ex.invariant_scalars) for ex in examples],
             dtype=torch.float32,
             device=device,
         ),

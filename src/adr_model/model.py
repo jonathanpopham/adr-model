@@ -67,8 +67,8 @@ class JevADRClassifier(nn.Module):
             nn.Dropout(dropout),
             nn.LayerNorm(hidden_size),
         )
-        self.relevance_head = nn.Linear(hidden_size, 1)
-        self.alignment_head = nn.Linear(hidden_size, len(ALIGNMENT_LABELS))
+        self.relevance_head = nn.Linear(hidden_size + 8, 1)
+        self.alignment_head = nn.Linear(hidden_size + 8, len(ALIGNMENT_LABELS))
         self.register_buffer("temperature", torch.tensor(1.0, dtype=torch.float32))
 
     @classmethod
@@ -119,8 +119,9 @@ class JevADRClassifier(nn.Module):
         structural_mask: torch.Tensor,
         diff_mask: torch.Tensor,
         unresolved_ratio: torch.Tensor | None = None,
+        invariant_scalars: torch.Tensor | None = None,
     ) -> dict[str, torch.Tensor]:
-        """Run one forward pass and return raw logits plus calibrated Jev probabilities."""
+        """Run one forward pass combining cross-attention span representations with coordinate-invariant scalars."""
         outputs = self.encoder(input_ids=input_ids, attention_mask=attention_mask)
         hidden = outputs.last_hidden_state
 
@@ -139,8 +140,23 @@ class JevADRClassifier(nn.Module):
         )
         joint = self.fusion(concat.float())
 
-        relevance_logits = self.relevance_head(joint)
-        alignment_logits = self.alignment_head(joint)
+        has_rej = (rejected_mask.sum(dim=1) > 0).float()
+        has_tt = (structural_mask.sum(dim=1) > 0).float()
+        cos_dec = F.cosine_similarity(h_diff.float(), h_dec.float(), dim=-1)
+        cos_rej = F.cosine_similarity(h_diff.float(), h_rej.float(), dim=-1) * has_rej
+        cos_margin = cos_dec - cos_rej
+        cos_tt = F.cosine_similarity(h_diff.float(), h_tt.float(), dim=-1) * has_tt
+        dense_invariants = torch.stack([cos_dec, cos_rej, cos_margin, cos_tt], dim=-1)
+
+        ext_scalars = (
+            invariant_scalars.to(joint.device).float()
+            if invariant_scalars is not None
+            else torch.zeros((joint.size(0), 4), dtype=torch.float32, device=joint.device)
+        )
+        head_features = torch.cat([joint, dense_invariants, ext_scalars], dim=-1)
+
+        relevance_logits = self.relevance_head(head_features)
+        alignment_logits = self.alignment_head(head_features)
 
         temp = self.temperature.clamp(min=0.05, max=10.0)
         relevance_prob = torch.sigmoid(relevance_logits.squeeze(-1) / temp)

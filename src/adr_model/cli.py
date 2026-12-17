@@ -8,7 +8,8 @@ from pathlib import Path
 import sys
 
 from adr_model.adr_parser import parse_adr_markdown
-from adr_model.manifest import audit_manifest, harvest_sample_from_manifest
+from adr_model.benchmark import run_holdout_benchmark
+from adr_model.manifest import audit_manifest, harvest_full_manifest, harvest_sample_from_manifest
 from adr_model.model import DEFAULT_BACKBONE, JevADRClassifier
 from adr_model.pipeline import run_initial_system_pipeline, select_compute_device
 from adr_model.serializer import encode_serialized_batch, serialize_pair
@@ -48,6 +49,16 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Retain process and documentation ADRs instead of filtering to code_inferable=True.",
     )
+
+    harvest_all_cmd = sub.add_parser("harvest-all", help="Fetch, hash, and classify all 1,049 pinned ADRs.")
+    harvest_all_cmd.add_argument("--manifest", type=Path, default=Path("data/verified_adr_manifest.json"))
+    harvest_all_cmd.add_argument("--output-dir", type=Path, default=Path("artifacts/full-corpus"))
+    harvest_all_cmd.add_argument("--workers", type=int, default=16)
+
+    bench_cmd = sub.add_parser("benchmark", help="Run the 5-Gate repository-disjoint encoder and ablation benchmark.")
+    bench_cmd.add_argument("--output-dir", type=Path, default=Path("artifacts/benchmark"))
+    bench_cmd.add_argument("--trailtracker-bin", type=str, default="trailtracker")
+    bench_cmd.add_argument("--device", type=str, default="auto")
 
     run_cmd = sub.add_parser("run-initial", help="Execute the end-to-end initial System 1 pipeline run.")
     run_cmd.add_argument("--repo-root", type=Path, default=Path("."))
@@ -89,6 +100,24 @@ def main(argv: list[str] | None = None) -> int:
         summary_dict = result.to_summary_dict()
         summary_dict["output_jsonl"] = str(args.out)
         print(json.dumps(summary_dict, indent=2, sort_keys=True))
+        return 0
+
+    if args.command == "harvest-all":
+        summary = harvest_full_manifest(
+            manifest_path=args.manifest,
+            output_dir=args.output_dir,
+            max_workers=args.workers,
+        )
+        print(json.dumps(summary, indent=2, sort_keys=True))
+        return 0
+
+    if args.command == "benchmark":
+        report = run_holdout_benchmark(
+            output_dir=args.output_dir,
+            trailtracker_bin=args.trailtracker_bin,
+            device_name=args.device,
+        )
+        print(json.dumps(report, indent=2, sort_keys=True))
         return 0
 
     if args.command == "run-initial":
