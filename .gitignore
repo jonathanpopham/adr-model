@@ -23,4 +23,5 @@ data/processed/
 # Evaluation outputs and temporary files
 artifacts/
 reports/
+.worktrees/
 .DS_Store
